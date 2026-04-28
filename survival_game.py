@@ -5,10 +5,8 @@ import sys
 import os
 import traceback
 
-# 初始化pygame
 pygame.init()
 
-# 常量定义
 SCREEN_WIDTH = 800
 SCREEN_HEIGHT = 600
 FPS = 60
@@ -16,14 +14,22 @@ WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
 GRAY = (200, 200, 200)
 DARK_GRAY = (100, 100, 100)
+LIGHT_GRAY = (230, 230, 230)
 RED = (255, 0, 0)
 GREEN = (0, 255, 0)
 BLUE = (0, 0, 255)
 BROWN = (139, 69, 19)
 LIGHT_BLUE = (173, 216, 230)
 DARK_BLUE = (0, 0, 139)
+SKY_BLUE = (135, 206, 235)
+DEEP_BLUE = (25, 25, 112)
+GOLD = (255, 215, 0)
+DARK_GREEN = (0, 100, 0)
+ORANGE = (255, 165, 0)
+PURPLE = (128, 0, 128)
+PINK = (255, 192, 203)
+BEIGE = (245, 245, 220)
 
-# 字体 - 使用支持中文的字体
 def get_chinese_font(size):
     font_paths = [
         'C:/Windows/Fonts/msyh.ttc',
@@ -49,6 +55,7 @@ def get_chinese_font(size):
 FONT_SMALL = get_chinese_font(20)
 FONT_MEDIUM = get_chinese_font(28)
 FONT_LARGE = get_chinese_font(40)
+FONT_XLARGE = get_chinese_font(50)
 
 class Database:
     def __init__(self, db_name='survival_game.db'):
@@ -410,6 +417,9 @@ class Game:
         
         self.hovered_option = -1
         
+        self.shop_scroll_offset = 0
+        self.inv_scroll_offset = 0
+        
         self.init_game()
     
     def init_game(self):
@@ -428,6 +438,8 @@ class Game:
             self.message = ''
             self.message_timer = 0
             self.selected_option = 0
+            self.shop_scroll_offset = 0
+            self.inv_scroll_offset = 0
         except Exception as e:
             print(f"游戏初始化错误: {e}")
             traceback.print_exc()
@@ -460,6 +472,26 @@ class Game:
             if self.message_timer == 0:
                 self.message = ''
     
+    def draw_gradient_background(self, color1, color2):
+        for i in range(SCREEN_HEIGHT):
+            ratio = i / SCREEN_HEIGHT
+            r = int(color1[0] * (1 - ratio) + color2[0] * ratio)
+            g = int(color1[1] * (1 - ratio) + color2[1] * ratio)
+            b = int(color1[2] * (1 - ratio) + color2[2] * ratio)
+            pygame.draw.line(self.screen, (r, g, b), (0, i), (SCREEN_WIDTH, i))
+    
+    def draw_decorative_snowflakes(self):
+        snowflake_positions = [
+            (50, 50), (150, 100), (250, 30), (350, 80),
+            (450, 40), (550, 90), (650, 50), (750, 70),
+            (100, 500), (200, 450), (300, 520), (400, 480),
+            (500, 510), (600, 460), (700, 500)
+        ]
+        for x, y in snowflake_positions:
+            pygame.draw.circle(self.screen, WHITE, (x, y), 3)
+            pygame.draw.line(self.screen, WHITE, (x-5, y), (x+5, y))
+            pygame.draw.line(self.screen, WHITE, (x, y-5), (x, y+5))
+    
     def draw_text(self, text, x, y, font, color=BLACK, center=False):
         try:
             text_surface = font.render(text, True, color)
@@ -473,35 +505,64 @@ class Game:
             print(f"绘制文本错误: {e}")
             return pygame.Rect(0, 0, 0, 0)
     
-    def draw_button(self, x, y, width, height, text, color=GRAY, hover_color=DARK_GRAY, text_color=BLACK):
+    def draw_button(self, x, y, width, height, text, color=GRAY, hover_color=DARK_GRAY, text_color=BLACK, border_color=BLACK, border_width=2):
         mouse_pos = pygame.mouse.get_pos()
         button_rect = pygame.Rect(x, y, width, height)
         
         is_hovered = button_rect.collidepoint(mouse_pos)
         current_color = hover_color if is_hovered else color
         
-        pygame.draw.rect(self.screen, current_color, button_rect)
-        pygame.draw.rect(self.screen, BLACK, button_rect, 2)
+        pygame.draw.rect(self.screen, current_color, button_rect, border_radius=8)
+        pygame.draw.rect(self.screen, border_color, button_rect, border_width, border_radius=8)
         
         self.draw_text(text, x + width // 2, y + height // 2, FONT_MEDIUM, text_color, center=True)
         
         return is_hovered, button_rect
     
+    def draw_panel(self, x, y, width, height, bg_color=LIGHT_GRAY, border_color=BLACK, border_width=2, has_shadow=True):
+        if has_shadow:
+            shadow_rect = pygame.Rect(x + 3, y + 3, width, height)
+            pygame.draw.rect(self.screen, (50, 50, 50), shadow_rect, border_radius=10)
+        
+        panel_rect = pygame.Rect(x, y, width, height)
+        pygame.draw.rect(self.screen, bg_color, panel_rect, border_radius=10)
+        pygame.draw.rect(self.screen, border_color, panel_rect, border_width, border_radius=10)
+        
+        return panel_rect
+    
+    def draw_progress_bar(self, x, y, width, height, value, max_value, fill_color, bg_color=WHITE, border_color=BLACK):
+        bar_rect = pygame.Rect(x, y, width, height)
+        pygame.draw.rect(self.screen, bg_color, bar_rect, border_radius=5)
+        pygame.draw.rect(self.screen, border_color, bar_rect, 2, border_radius=5)
+        
+        fill_ratio = min(value / max_value, 1.0)
+        fill_width = fill_ratio * (width - 4)
+        if fill_width > 0:
+            fill_rect = pygame.Rect(x + 2, y + 2, fill_width, height - 4)
+            pygame.draw.rect(self.screen, fill_color, fill_rect, border_radius=4)
+    
     def draw_main_menu(self):
         try:
-            self.screen.fill(LIGHT_BLUE)
+            self.draw_gradient_background(SKY_BLUE, DEEP_BLUE)
+            self.draw_decorative_snowflakes()
             
-            self.draw_text('寒冬生存100天', SCREEN_WIDTH // 2, SCREEN_HEIGHT // 4, FONT_LARGE, DARK_BLUE, center=True)
-            self.draw_text('在严酷的寒冬中生存', SCREEN_WIDTH // 2, SCREEN_HEIGHT // 3, FONT_MEDIUM, DARK_BLUE, center=True)
+            title_surface = FONT_XLARGE.render('寒冬生存100天', True, WHITE)
+            title_shadow = FONT_XLARGE.render('寒冬生存100天', True, (50, 50, 50))
+            title_rect = title_surface.get_rect(center=(SCREEN_WIDTH // 2 + 2, SCREEN_HEIGHT // 4 + 2))
+            self.screen.blit(title_shadow, title_rect)
+            title_rect = title_surface.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 4))
+            self.screen.blit(title_surface, title_rect)
+            
+            self.draw_text('在严酷的寒冬中生存', SCREEN_WIDTH // 2, SCREEN_HEIGHT // 3, FONT_MEDIUM, WHITE, center=True)
             
             start_hovered, self.start_button = self.draw_button(
                 SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2, 200, 50, 
-                '开始游戏', GREEN, (0, 200, 0)
+                '开始游戏', GREEN, DARK_GREEN, WHITE, DARK_GREEN
             )
             
             quit_hovered, self.quit_button = self.draw_button(
                 SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 70, 200, 50,
-                '退出游戏', RED, (200, 0, 0)
+                '退出游戏', RED, (200, 0, 0), WHITE, DARK_GRAY
             )
         except Exception as e:
             print(f"绘制主菜单错误: {e}")
@@ -509,16 +570,19 @@ class Game:
     
     def draw_playing(self):
         try:
-            self.screen.fill(LIGHT_BLUE)
+            self.draw_gradient_background(SKY_BLUE, LIGHT_BLUE)
             
             self.draw_status_bar()
             self.draw_dialogue_box()
             
             if self.message:
+                msg_bg = pygame.Rect(SCREEN_WIDTH // 2 - 200, SCREEN_HEIGHT - 120, 400, 50)
+                pygame.draw.rect(self.screen, WHITE, msg_bg, border_radius=10)
+                pygame.draw.rect(self.screen, RED, msg_bg, 2, border_radius=10)
                 self.draw_text(self.message, SCREEN_WIDTH // 2, SCREEN_HEIGHT - 100, FONT_MEDIUM, RED, center=True)
             
             home_hovered, self.home_button = self.draw_button(
-                650, 520, 120, 40, '返回主页', GRAY, DARK_GRAY
+                650, 520, 120, 40, '返回主页', GRAY, DARK_GRAY, BLACK, DARK_GRAY
             )
         except Exception as e:
             print(f"绘制游戏界面错误: {e}")
@@ -530,38 +594,28 @@ class Game:
             if not player_state:
                 return
             
-            status_rect = pygame.Rect(10, 10, SCREEN_WIDTH - 20, 120)
-            pygame.draw.rect(self.screen, GRAY, status_rect)
-            pygame.draw.rect(self.screen, BLACK, status_rect, 2)
+            status_rect = self.draw_panel(10, 10, SCREEN_WIDTH - 20, 120, BEIGE, BROWN, 3)
             
-            self.draw_text(f'第 {player_state["day"]} 天 / 100天', 20, 20, FONT_MEDIUM, BLACK)
-            self.draw_text(f'金币: {player_state["coins"]}', 600, 20, FONT_SMALL, BLACK)
-            self.draw_text('生命值:', 20, 60, FONT_SMALL, BLACK)
+            self.draw_text(f'第 {player_state["day"]} 天 / 100天', 20, 25, FONT_MEDIUM, BROWN)
+            self.draw_text(f'金币: {player_state["coins"]} 💰', 600, 25, FONT_MEDIUM, GOLD)
+            self.draw_text('生命值:', 20, 60, FONT_SMALL, BROWN)
             
-            health_bar_rect = pygame.Rect(100, 60, 200, 25)
-            pygame.draw.rect(self.screen, BLACK, health_bar_rect, 2)
-            health_fill = (player_state['health'] / 100) * 200
-            health_fill_rect = pygame.Rect(100, 60, health_fill, 25)
-            pygame.draw.rect(self.screen, RED if player_state['health'] < 30 else GREEN, health_fill_rect)
+            health_color = RED if player_state['health'] < 30 else GREEN
+            self.draw_progress_bar(100, 58, 200, 25, player_state['health'], 100, health_color, WHITE, BLACK)
             self.draw_text(f'{player_state["health"]}/100', 220, 62, FONT_SMALL, BLACK)
             
-            self.draw_text('饱食度:', 400, 60, FONT_SMALL, BLACK)
-            hunger_bar_rect = pygame.Rect(480, 60, 200, 25)
-            pygame.draw.rect(self.screen, BLACK, hunger_bar_rect, 2)
-            hunger_fill = (player_state['hunger'] / 100) * 200
-            hunger_fill_rect = pygame.Rect(480, 60, hunger_fill, 25)
-            pygame.draw.rect(self.screen, BROWN if player_state['hunger'] < 30 else (255, 165, 0), hunger_fill_rect)
+            self.draw_text('饱食度:', 400, 60, FONT_SMALL, BROWN)
+            hunger_color = RED if player_state['hunger'] < 30 else ORANGE
+            self.draw_progress_bar(480, 58, 200, 25, player_state['hunger'], 100, hunger_color, WHITE, BLACK)
             self.draw_text(f'{player_state["hunger"]}/100', 600, 62, FONT_SMALL, BLACK)
             
-            self.draw_text(f'木柴: {player_state["firewood"]}', 20, 100, FONT_SMALL, BLACK)
+            self.draw_text(f'木柴: {player_state["firewood"]} 🪵', 20, 100, FONT_SMALL, BROWN)
         except Exception as e:
             print(f"绘制状态栏错误: {e}")
     
     def draw_dialogue_box(self):
         try:
-            dialogue_rect = pygame.Rect(10, 150, SCREEN_WIDTH - 20, 300)
-            pygame.draw.rect(self.screen, WHITE, dialogue_rect)
-            pygame.draw.rect(self.screen, BLACK, dialogue_rect, 2)
+            dialogue_rect = self.draw_panel(10, 150, SCREEN_WIDTH - 20, 300, WHITE, DARK_BLUE, 3)
             
             if self.dialogue_text:
                 lines = []
@@ -576,7 +630,7 @@ class Game:
                         current_line = char
                 lines.append(current_line)
                 
-                y_offset = 170
+                y_offset = 180
                 for line in lines:
                     self.draw_text(line, 30, y_offset, FONT_SMALL, BLACK)
                     y_offset += 30
@@ -584,7 +638,7 @@ class Game:
             self.option_rects = []
             if self.dialogue_options:
                 options_list = list(self.dialogue_options.keys())
-                y_offset = 350
+                y_offset = 360
                 mouse_pos = pygame.mouse.get_pos()
                 
                 for i, option in enumerate(options_list):
@@ -595,134 +649,201 @@ class Game:
                     is_selected = i == self.selected_option
                     
                     if is_hovered or is_selected:
-                        pygame.draw.rect(self.screen, DARK_GRAY, option_rect)
+                        pygame.draw.rect(self.screen, SKY_BLUE, option_rect, border_radius=8)
                     else:
-                        pygame.draw.rect(self.screen, GRAY, option_rect)
+                        pygame.draw.rect(self.screen, GRAY, option_rect, border_radius=8)
                     
-                    pygame.draw.rect(self.screen, BLACK, option_rect, 2)
-                    self.draw_text(option, 40, y_offset + 10, FONT_SMALL, BLACK)
+                    pygame.draw.rect(self.screen, DARK_BLUE, option_rect, 2, border_radius=8)
+                    self.draw_text(option, option_rect.centerx, option_rect.centery, FONT_SMALL, BLACK, center=True)
                     
                     y_offset += 50
+            else:
+                hint_text = '按空格或回车继续...'
+                hint_surface = FONT_SMALL.render(hint_text, True, DARK_GRAY)
+                hint_rect = hint_surface.get_rect(bottomright=(SCREEN_WIDTH - 30, 440))
+                self.screen.blit(hint_surface, hint_rect)
         except Exception as e:
             print(f"绘制对话框错误: {e}")
     
     def draw_shop(self):
         try:
-            self.screen.fill(LIGHT_BLUE)
+            self.draw_gradient_background(SKY_BLUE, LIGHT_BLUE)
             self.draw_status_bar()
             
-            self.draw_text('商店', SCREEN_WIDTH // 2, 150, FONT_LARGE, DARK_BLUE, center=True)
+            title_surface = FONT_XLARGE.render('商店 🏪', True, DARK_BLUE)
+            title_rect = title_surface.get_rect(center=(SCREEN_WIDTH // 2, 150))
+            self.screen.blit(title_surface, title_rect)
             
             shop_items = self.db.get_shop_items()
             player_state = self.db.get_player_state()
             
-            y_offset = 200
+            visible_items = 3
+            item_height = 70
+            item_spacing = 15
+            
+            max_offset = max(0, len(shop_items) - visible_items)
+            
+            up_hovered, self.shop_up_button = self.draw_button(
+                700, 180, 60, 30, '上↑', GRAY, DARK_GRAY, BLACK, DARK_GRAY
+            )
+            
+            down_hovered, self.shop_down_button = self.draw_button(
+                700, 180 + (item_height + item_spacing) * visible_items - 30, 60, 30, '下↓', GRAY, DARK_GRAY, BLACK, DARK_GRAY
+            )
+            
+            y_offset = 180
             self.shop_buttons = []
             
-            for item in shop_items:
-                item_rect = pygame.Rect(50, y_offset, SCREEN_WIDTH - 100, 60)
-                pygame.draw.rect(self.screen, WHITE, item_rect)
-                pygame.draw.rect(self.screen, BLACK, item_rect, 2)
+            start_index = self.shop_scroll_offset
+            end_index = min(start_index + visible_items, len(shop_items))
+            
+            for i in range(start_index, end_index):
+                item = shop_items[i]
+                item_rect = self.draw_panel(50, y_offset, 600, item_height, WHITE, DARK_BLUE, 2, False)
                 
-                self.draw_text(item['item_name'], 70, y_offset + 10, FONT_MEDIUM, BLACK)
-                self.draw_text(item['description'], 70, y_offset + 35, FONT_SMALL, DARK_GRAY)
-                self.draw_text(f'{item["price"]} 金币', 400, y_offset + 15, FONT_MEDIUM, BLUE)
+                item_info_rect = pygame.Rect(60, y_offset + 5, 350, 60)
+                self.draw_text(item['item_name'], item_info_rect.centerx, y_offset + 15, FONT_MEDIUM, BLACK, center=True)
+                self.draw_text(item['description'], item_info_rect.centerx, y_offset + 40, FONT_SMALL, DARK_GRAY, center=True)
+                
+                price_rect = pygame.Rect(420, y_offset + 15, 80, 40)
+                pygame.draw.rect(self.screen, GOLD, price_rect, border_radius=5)
+                pygame.draw.rect(self.screen, BROWN, price_rect, 2, border_radius=5)
+                self.draw_text(f'{item["price"]}💰', price_rect.centerx, price_rect.centery, FONT_MEDIUM, BROWN, center=True)
                 
                 can_buy = player_state['coins'] >= item['price']
                 buy_hovered, buy_rect = self.draw_button(
-                    550, y_offset + 10, 100, 40, '购买',
+                    510, y_offset + 15, 120, 40, '购买',
                     GREEN if can_buy else GRAY,
-                    (0, 200, 0) if can_buy else GRAY
+                    DARK_GREEN if can_buy else GRAY,
+                    WHITE if can_buy else DARK_GRAY,
+                    DARK_GREEN if can_buy else DARK_GRAY
                 )
                 self.shop_buttons.append((buy_rect, item, can_buy))
                 
-                y_offset += 80
+                y_offset += item_height + item_spacing
             
             back_hovered, self.shop_back_button = self.draw_button(
-                SCREEN_WIDTH // 2 - 75, y_offset + 20, 150, 40, '返回', GRAY, DARK_GRAY
+                50, 520, 150, 40, '← 返回', GRAY, DARK_GRAY, BLACK, DARK_GRAY
             )
             
             home_hovered, self.shop_home_button = self.draw_button(
-                650, y_offset + 20, 120, 40, '返回主页', GRAY, DARK_GRAY
+                600, 520, 150, 40, '返回主页', GRAY, DARK_GRAY, BLACK, DARK_GRAY
             )
+            
+            scroll_info = f'{self.shop_scroll_offset + 1}-{min(self.shop_scroll_offset + visible_items, len(shop_items))}/{len(shop_items)}'
+            self.draw_text(scroll_info, 380, 535, FONT_SMALL, DARK_GRAY, center=True)
             
             if self.message:
                 msg_color = RED if '不足' in self.message else GREEN
-                self.draw_text(self.message, SCREEN_WIDTH // 2, y_offset + 100, FONT_MEDIUM, msg_color, center=True)
+                msg_bg = pygame.Rect(SCREEN_WIDTH // 2 - 200, 470, 400, 40)
+                pygame.draw.rect(self.screen, WHITE, msg_bg, border_radius=8)
+                pygame.draw.rect(self.screen, msg_color, msg_bg, 2, border_radius=8)
+                self.draw_text(self.message, SCREEN_WIDTH // 2, 480, FONT_MEDIUM, msg_color, center=True)
         except Exception as e:
             print(f"绘制商店错误: {e}")
             traceback.print_exc()
     
     def draw_inventory(self):
         try:
-            self.screen.fill(LIGHT_BLUE)
+            self.draw_gradient_background(SKY_BLUE, LIGHT_BLUE)
             self.draw_status_bar()
             
-            self.draw_text('背包', SCREEN_WIDTH // 2, 150, FONT_LARGE, DARK_BLUE, center=True)
+            title_surface = FONT_XLARGE.render('背包 🎒', True, DARK_BLUE)
+            title_rect = title_surface.get_rect(center=(SCREEN_WIDTH // 2, 150))
+            self.screen.blit(title_surface, title_rect)
             
             inventory = self.db.get_inventory()
             
-            y_offset = 200
+            visible_items = 3
+            item_height = 70
+            item_spacing = 15
+            
+            max_offset = max(0, len(inventory) - visible_items)
+            
+            up_hovered, self.inv_up_button = self.draw_button(
+                700, 180, 60, 30, '上↑', GRAY, DARK_GRAY, BLACK, DARK_GRAY
+            )
+            
+            down_hovered, self.inv_down_button = self.draw_button(
+                700, 180 + (item_height + item_spacing) * visible_items - 30, 60, 30, '下↓', GRAY, DARK_GRAY, BLACK, DARK_GRAY
+            )
+            
+            y_offset = 180
             self.inventory_buttons = []
             
             if not inventory:
-                self.draw_text('背包是空的', SCREEN_WIDTH // 2, 300, FONT_MEDIUM, DARK_GRAY, center=True)
+                empty_rect = self.draw_panel(50, y_offset, 600, 100, LIGHT_GRAY, DARK_GRAY, 2)
+                self.draw_text('背包是空的...', empty_rect.centerx, empty_rect.centery, FONT_MEDIUM, DARK_GRAY, center=True)
             else:
-                for item in inventory:
-                    item_rect = pygame.Rect(50, y_offset, SCREEN_WIDTH - 100, 60)
-                    pygame.draw.rect(self.screen, WHITE, item_rect)
-                    pygame.draw.rect(self.screen, BLACK, item_rect, 2)
+                start_index = self.inv_scroll_offset
+                end_index = min(start_index + visible_items, len(inventory))
+                
+                for i in range(start_index, end_index):
+                    item = inventory[i]
+                    item_rect = self.draw_panel(50, y_offset, 600, item_height, WHITE, PURPLE, 2, False)
                     
-                    self.draw_text(f"{item['item_name']} x{item['quantity']}", 70, y_offset + 10, FONT_MEDIUM, BLACK)
-                    self.draw_text(item['description'], 70, y_offset + 35, FONT_SMALL, DARK_GRAY)
+                    item_info_rect = pygame.Rect(60, y_offset + 5, 380, 60)
+                    self.draw_text(f"{item['item_name']} x{item['quantity']}", item_info_rect.centerx, y_offset + 15, FONT_MEDIUM, BLACK, center=True)
+                    self.draw_text(item['description'], item_info_rect.centerx, y_offset + 40, FONT_SMALL, DARK_GRAY, center=True)
                     
                     use_hovered, use_rect = self.draw_button(
-                        550, y_offset + 10, 100, 40, '使用', GREEN, (0, 200, 0)
+                        510, y_offset + 15, 120, 40, '使用', GREEN, DARK_GREEN, WHITE, DARK_GREEN
                     )
                     self.inventory_buttons.append((use_rect, item))
                     
-                    y_offset += 80
+                    y_offset += item_height + item_spacing
             
             back_hovered, self.inv_back_button = self.draw_button(
-                SCREEN_WIDTH // 2 - 75, y_offset + 20, 150, 40, '返回', GRAY, DARK_GRAY
+                50, 520, 150, 40, '← 返回', GRAY, DARK_GRAY, BLACK, DARK_GRAY
             )
             
             home_hovered, self.inv_home_button = self.draw_button(
-                650, y_offset + 20, 120, 40, '返回主页', GRAY, DARK_GRAY
+                600, 520, 150, 40, '返回主页', GRAY, DARK_GRAY, BLACK, DARK_GRAY
             )
             
+            if inventory:
+                scroll_info = f'{self.inv_scroll_offset + 1}-{min(self.inv_scroll_offset + visible_items, len(inventory))}/{len(inventory)}'
+                self.draw_text(scroll_info, 380, 535, FONT_SMALL, DARK_GRAY, center=True)
+            
             if self.message:
-                self.draw_text(self.message, SCREEN_WIDTH // 2, y_offset + 100, FONT_MEDIUM, GREEN, center=True)
+                msg_bg = pygame.Rect(SCREEN_WIDTH // 2 - 200, 470, 400, 40)
+                pygame.draw.rect(self.screen, WHITE, msg_bg, border_radius=8)
+                pygame.draw.rect(self.screen, GREEN, msg_bg, 2, border_radius=8)
+                self.draw_text(self.message, SCREEN_WIDTH // 2, 480, FONT_MEDIUM, GREEN, center=True)
         except Exception as e:
             print(f"绘制背包错误: {e}")
             traceback.print_exc()
     
     def draw_exploring(self):
         try:
-            self.screen.fill(LIGHT_BLUE)
+            self.draw_gradient_background(SKY_BLUE, LIGHT_BLUE)
             self.draw_status_bar()
             
-            self.draw_text('探索物资', SCREEN_WIDTH // 2, 150, FONT_LARGE, DARK_BLUE, center=True)
+            title_surface = FONT_XLARGE.render('探索物资 🔍', True, DARK_BLUE)
+            title_rect = title_surface.get_rect(center=(SCREEN_WIDTH // 2, 150))
+            self.screen.blit(title_surface, title_rect)
             
             if self.explore_result:
-                self.draw_text(self.explore_result, SCREEN_WIDTH // 2, 250, FONT_MEDIUM, BLACK, center=True)
+                result_rect = self.draw_panel(50, 220, SCREEN_WIDTH - 100, 100, WHITE, GREEN, 2)
+                self.draw_text(self.explore_result, result_rect.centerx, result_rect.centery, FONT_MEDIUM, BLACK, center=True)
                 
                 continue_hovered, self.explore_continue_button = self.draw_button(
-                    SCREEN_WIDTH // 2 - 100, 350, 200, 50, '继续', GRAY, DARK_GRAY
+                    SCREEN_WIDTH // 2 - 100, 350, 200, 50, '继续 →', GRAY, DARK_GRAY, BLACK, DARK_GRAY
                 )
             else:
-                self.draw_text('正在搜索物资...', SCREEN_WIDTH // 2, 250, FONT_MEDIUM, BLACK, center=True)
+                self.draw_text('准备好开始搜索物资了吗？', SCREEN_WIDTH // 2, 250, FONT_MEDIUM, BLACK, center=True)
+                self.draw_text('（可能会遇到随机事件哦！）', SCREEN_WIDTH // 2, 290, FONT_SMALL, DARK_GRAY, center=True)
                 
                 search_hovered, self.explore_search_button = self.draw_button(
-                    SCREEN_WIDTH // 2 - 100, 350, 200, 50, '开始搜索', GREEN, (0, 200, 0)
+                    SCREEN_WIDTH // 2 - 100, 350, 200, 50, '开始搜索 🔍', GREEN, DARK_GREEN, WHITE, DARK_GREEN
                 )
             
             back_hovered, self.explore_back_button = self.draw_button(
-                SCREEN_WIDTH // 2 - 100, 420, 200, 50, '返回', GRAY, DARK_GRAY
+                SCREEN_WIDTH // 2 - 100, 420, 200, 50, '← 返回', GRAY, DARK_GRAY, BLACK, DARK_GRAY
             )
             
             home_hovered, self.explore_home_button = self.draw_button(
-                650, 520, 120, 40, '返回主页', GRAY, DARK_GRAY
+                650, 520, 120, 40, '返回主页', GRAY, DARK_GRAY, BLACK, DARK_GRAY
             )
         except Exception as e:
             print(f"绘制探索界面错误: {e}")
@@ -730,22 +851,29 @@ class Game:
     
     def draw_event(self):
         try:
-            self.screen.fill(LIGHT_BLUE)
+            self.draw_gradient_background(PURPLE, SKY_BLUE)
             self.draw_status_bar()
             
-            self.draw_text('奇遇事件', SCREEN_WIDTH // 2, 150, FONT_LARGE, DARK_BLUE, center=True)
+            title_surface = FONT_XLARGE.render('奇遇事件 ✨', True, GOLD)
+            title_rect = title_surface.get_rect(center=(SCREEN_WIDTH // 2, 150))
+            self.screen.blit(title_surface, title_rect)
             
             if self.event_data:
-                self.draw_text(self.event_data['event_name'], SCREEN_WIDTH // 2, 220, FONT_MEDIUM, BLACK, center=True)
-                self.draw_text(self.event_data['description'], SCREEN_WIDTH // 2, 270, FONT_SMALL, DARK_GRAY, center=True)
-                self.draw_text(f'获得奖励: {self.message}', SCREEN_WIDTH // 2, 330, FONT_MEDIUM, GREEN, center=True)
+                name_rect = self.draw_panel(50, 200, SCREEN_WIDTH - 100, 60, GOLD, BROWN, 2)
+                self.draw_text(self.event_data['event_name'], name_rect.centerx, name_rect.centery, FONT_MEDIUM, BROWN, center=True)
+                
+                desc_rect = self.draw_panel(50, 280, SCREEN_WIDTH - 100, 60, LIGHT_GRAY, DARK_GRAY, 2)
+                self.draw_text(self.event_data['description'], desc_rect.centerx, desc_rect.centery, FONT_SMALL, BLACK, center=True)
+                
+                reward_rect = self.draw_panel(50, 360, SCREEN_WIDTH - 100, 60, GREEN, DARK_GREEN, 2)
+                self.draw_text(f'获得奖励: {self.message}', reward_rect.centerx, reward_rect.centery, FONT_MEDIUM, WHITE, center=True)
             
             continue_hovered, self.event_continue_button = self.draw_button(
-                SCREEN_WIDTH // 2 - 100, 400, 200, 50, '继续', GRAY, DARK_GRAY
+                SCREEN_WIDTH // 2 - 100, 450, 200, 50, '继续 →', GRAY, DARK_GRAY, BLACK, DARK_GRAY
             )
             
             home_hovered, self.event_home_button = self.draw_button(
-                650, 520, 120, 40, '返回主页', GRAY, DARK_GRAY
+                650, 520, 120, 40, '返回主页', GRAY, DARK_GRAY, BLACK, DARK_GRAY
             )
         except Exception as e:
             print(f"绘制事件界面错误: {e}")
@@ -753,37 +881,46 @@ class Game:
     
     def draw_daily_settlement(self):
         try:
-            self.screen.fill(LIGHT_BLUE)
+            self.draw_gradient_background(ORANGE, SKY_BLUE)
             
-            self.draw_text('每日结算', SCREEN_WIDTH // 2, 100, FONT_LARGE, DARK_BLUE, center=True)
+            title_surface = FONT_XLARGE.render('每日结算 🌙', True, DARK_BLUE)
+            title_rect = title_surface.get_rect(center=(SCREEN_WIDTH // 2, 80))
+            self.screen.blit(title_surface, title_rect)
             
             player_state = self.db.get_player_state()
             
             if player_state:
-                y_offset = 180
+                y_offset = 150
                 
-                self.draw_text('饱食度消耗: -15 (每日基础消耗)', SCREEN_WIDTH // 2, y_offset, FONT_MEDIUM, BLACK, center=True)
-                y_offset += 50
+                hunger_rect = self.draw_panel(100, y_offset, 600, 50, LIGHT_GRAY, BROWN, 2)
+                self.draw_text('饱食度消耗: -15 (每日基础消耗)', hunger_rect.centerx, hunger_rect.centery, FONT_MEDIUM, BROWN, center=True)
+                y_offset += 70
                 
                 if player_state['firewood'] > 0:
-                    self.draw_text('使用木柴生火，抵御寒冷', SCREEN_WIDTH // 2, y_offset, FONT_MEDIUM, GREEN, center=True)
+                    firewood_rect = self.draw_panel(100, y_offset, 600, 50, GREEN, DARK_GREEN, 2)
+                    self.draw_text('✅ 使用木柴生火，抵御寒冷', firewood_rect.centerx, firewood_rect.centery, FONT_MEDIUM, WHITE, center=True)
                 else:
-                    self.draw_text('没有木柴生火，受到寒冷伤害: -20', SCREEN_WIDTH // 2, y_offset, FONT_MEDIUM, RED, center=True)
-                y_offset += 50
+                    cold_rect = self.draw_panel(100, y_offset, 600, 50, RED, (139, 0, 0), 2)
+                    self.draw_text('❌ 没有木柴生火，受到寒冷伤害: -20', cold_rect.centerx, cold_rect.centery, FONT_MEDIUM, WHITE, center=True)
+                y_offset += 70
                 
                 if player_state['hunger'] <= 0:
-                    self.draw_text('饱食度为0，受到饥饿伤害: -15', SCREEN_WIDTH // 2, y_offset, FONT_MEDIUM, RED, center=True)
-                y_offset += 80
+                    hunger_damage_rect = self.draw_panel(100, y_offset, 600, 50, RED, (139, 0, 0), 2)
+                    self.draw_text('❌ 饱食度为0，受到饥饿伤害: -15', hunger_damage_rect.centerx, hunger_damage_rect.centery, FONT_MEDIUM, WHITE, center=True)
+                    y_offset += 70
                 
+                y_offset += 20
+                status_rect = self.draw_panel(100, y_offset, 600, 60, BEIGE, BROWN, 2)
                 self.draw_text(f'当前状态 - 生命值: {player_state["health"]}, 饱食度: {player_state["hunger"]}', 
-                             SCREEN_WIDTH // 2, y_offset, FONT_MEDIUM, BLACK, center=True)
+                             status_rect.centerx, status_rect.centery, FONT_MEDIUM, BROWN, center=True)
+                y_offset += 80
             
             next_hovered, self.settlement_next_button = self.draw_button(
-                SCREEN_WIDTH // 2 - 100, y_offset + 80, 200, 50, '开始新的一天', GREEN, (0, 200, 0)
+                SCREEN_WIDTH // 2 - 120, y_offset, 240, 50, '开始新的一天 ☀️', GREEN, DARK_GREEN, WHITE, DARK_GREEN
             )
             
             home_hovered, self.settlement_home_button = self.draw_button(
-                650, 520, 120, 40, '返回主页', GRAY, DARK_GRAY
+                650, 520, 120, 40, '返回主页', GRAY, DARK_GRAY, BLACK, DARK_GRAY
             )
         except Exception as e:
             print(f"绘制每日结算错误: {e}")
@@ -791,21 +928,23 @@ class Game:
     
     def draw_game_over(self):
         try:
-            self.screen.fill(LIGHT_BLUE)
+            self.draw_gradient_background(DARK_GRAY, BLACK)
             
-            self.draw_text('游戏结束', SCREEN_WIDTH // 2, SCREEN_HEIGHT // 3, FONT_LARGE, RED, center=True)
+            title_surface = FONT_XLARGE.render('游戏结束 💀', True, RED)
+            title_rect = title_surface.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 3))
+            self.screen.blit(title_surface, title_rect)
             
             player_state = self.db.get_player_state()
             if player_state:
-                self.draw_text(f'你在第 {player_state["day"]} 天死去了', SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2, 
-                             FONT_MEDIUM, BLACK, center=True)
+                msg_rect = self.draw_panel(100, SCREEN_HEIGHT // 2 - 30, 600, 60, DARK_GRAY, RED, 2)
+                self.draw_text(f'你在第 {player_state["day"]} 天死去了', msg_rect.centerx, msg_rect.centery, FONT_MEDIUM, WHITE, center=True)
             
             restart_hovered, self.gameover_restart_button = self.draw_button(
-                SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 80, 200, 50, '重新开始', GREEN, (0, 200, 0)
+                SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 80, 200, 50, '重新开始 🔄', GREEN, DARK_GREEN, WHITE, DARK_GREEN
             )
             
             quit_hovered, self.gameover_quit_button = self.draw_button(
-                SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 150, 200, 50, '退出游戏', RED, (200, 0, 0)
+                SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 150, 200, 50, '退出游戏', RED, (139, 0, 0), WHITE, DARK_GRAY
             )
         except Exception as e:
             print(f"绘制游戏结束错误: {e}")
@@ -813,18 +952,22 @@ class Game:
     
     def draw_victory(self):
         try:
-            self.screen.fill(LIGHT_BLUE)
+            self.draw_gradient_background(GOLD, ORANGE)
+            self.draw_decorative_snowflakes()
             
-            self.draw_text('恭喜！你成功生存了100天！', SCREEN_WIDTH // 2, SCREEN_HEIGHT // 3, FONT_LARGE, GREEN, center=True)
-            self.draw_text('你成功度过了这个严酷的寒冬！', SCREEN_WIDTH // 2, SCREEN_HEIGHT // 2, 
-                         FONT_MEDIUM, BLACK, center=True)
+            title_surface = FONT_XLARGE.render('🎉 恭喜！你成功生存了100天！🎉', True, DARK_GREEN)
+            title_rect = title_surface.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT // 3))
+            self.screen.blit(title_surface, title_rect)
+            
+            msg_rect = self.draw_panel(100, SCREEN_HEIGHT // 2 - 30, 600, 60, WHITE, GREEN, 3)
+            self.draw_text('你成功度过了这个严酷的寒冬！', msg_rect.centerx, msg_rect.centery, FONT_MEDIUM, DARK_GREEN, center=True)
             
             restart_hovered, self.victory_restart_button = self.draw_button(
-                SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 80, 200, 50, '重新开始', GREEN, (0, 200, 0)
+                SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 80, 200, 50, '重新开始 🔄', GREEN, DARK_GREEN, WHITE, DARK_GREEN
             )
             
             quit_hovered, self.victory_quit_button = self.draw_button(
-                SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 150, 200, 50, '退出游戏', RED, (200, 0, 0)
+                SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 150, 200, 50, '退出游戏', RED, (139, 0, 0), WHITE, DARK_GRAY
             )
         except Exception as e:
             print(f"绘制胜利界面错误: {e}")
@@ -851,10 +994,18 @@ class Game:
                             break
             
             elif self.state == GameState.SHOP:
-                if hasattr(self, 'shop_back_button') and self.shop_back_button.collidepoint(mouse_pos):
+                if hasattr(self, 'shop_up_button') and self.shop_up_button.collidepoint(mouse_pos):
+                    self.shop_scroll_offset = max(0, self.shop_scroll_offset - 1)
+                elif hasattr(self, 'shop_down_button') and self.shop_down_button.collidepoint(mouse_pos):
+                    shop_items = self.db.get_shop_items()
+                    max_offset = max(0, len(shop_items) - 3)
+                    self.shop_scroll_offset = min(max_offset, self.shop_scroll_offset + 1)
+                elif hasattr(self, 'shop_back_button') and self.shop_back_button.collidepoint(mouse_pos):
                     self.state = GameState.PLAYING
+                    self.shop_scroll_offset = 0
                 elif hasattr(self, 'shop_home_button') and self.shop_home_button.collidepoint(mouse_pos):
                     self.state = GameState.MAIN_MENU
+                    self.shop_scroll_offset = 0
                 elif hasattr(self, 'shop_buttons'):
                     for buy_rect, item, can_buy in self.shop_buttons:
                         if buy_rect.collidepoint(mouse_pos) and can_buy:
@@ -862,10 +1013,18 @@ class Game:
                             break
             
             elif self.state == GameState.INVENTORY:
-                if hasattr(self, 'inv_back_button') and self.inv_back_button.collidepoint(mouse_pos):
+                if hasattr(self, 'inv_up_button') and self.inv_up_button.collidepoint(mouse_pos):
+                    self.inv_scroll_offset = max(0, self.inv_scroll_offset - 1)
+                elif hasattr(self, 'inv_down_button') and self.inv_down_button.collidepoint(mouse_pos):
+                    inventory = self.db.get_inventory()
+                    max_offset = max(0, len(inventory) - 3)
+                    self.inv_scroll_offset = min(max_offset, self.inv_scroll_offset + 1)
+                elif hasattr(self, 'inv_back_button') and self.inv_back_button.collidepoint(mouse_pos):
                     self.state = GameState.PLAYING
+                    self.inv_scroll_offset = 0
                 elif hasattr(self, 'inv_home_button') and self.inv_home_button.collidepoint(mouse_pos):
                     self.state = GameState.MAIN_MENU
+                    self.inv_scroll_offset = 0
                 elif hasattr(self, 'inventory_buttons'):
                     for use_rect, item in self.inventory_buttons:
                         if use_rect.collidepoint(mouse_pos):
@@ -933,6 +1092,28 @@ class Game:
                         
                         if event.key == pygame.K_RETURN or event.key == pygame.K_SPACE:
                             self.handle_dialogue_selection()
+                    
+                    elif self.state == GameState.SHOP:
+                        if event.key == pygame.K_UP:
+                            self.shop_scroll_offset = max(0, self.shop_scroll_offset - 1)
+                        elif event.key == pygame.K_DOWN:
+                            shop_items = self.db.get_shop_items()
+                            max_offset = max(0, len(shop_items) - 3)
+                            self.shop_scroll_offset = min(max_offset, self.shop_scroll_offset + 1)
+                        elif event.key == pygame.K_ESCAPE:
+                            self.state = GameState.PLAYING
+                            self.shop_scroll_offset = 0
+                    
+                    elif self.state == GameState.INVENTORY:
+                        if event.key == pygame.K_UP:
+                            self.inv_scroll_offset = max(0, self.inv_scroll_offset - 1)
+                        elif event.key == pygame.K_DOWN:
+                            inventory = self.db.get_inventory()
+                            max_offset = max(0, len(inventory) - 3)
+                            self.inv_scroll_offset = min(max_offset, self.inv_scroll_offset + 1)
+                        elif event.key == pygame.K_ESCAPE:
+                            self.state = GameState.PLAYING
+                            self.inv_scroll_offset = 0
                 
                 if event.type == pygame.MOUSEBUTTONDOWN:
                     if event.button == 1:
