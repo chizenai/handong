@@ -22,10 +22,28 @@ BROWN = (139, 69, 19)
 LIGHT_BLUE = (173, 216, 230)
 DARK_BLUE = (0, 0, 139)
 
-# 字体
-FONT_SMALL = pygame.font.Font(None, 24)
-FONT_MEDIUM = pygame.font.Font(None, 32)
-FONT_LARGE = pygame.font.Font(None, 48)
+# 字体 - 使用支持中文的字体
+def get_chinese_font(size):
+    font_paths = [
+        'C:/Windows/Fonts/msyh.ttc',  # 微软雅黑
+        'C:/Windows/Fonts/simhei.ttf',  # 黑体
+        'C:/Windows/Fonts/simsun.ttc',  # 宋体
+        '/System/Library/Fonts/PingFang.ttc',  # macOS
+        '/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf',  # Linux
+    ]
+    
+    for font_path in font_paths:
+        if os.path.exists(font_path):
+            try:
+                return pygame.font.Font(font_path, size)
+            except:
+                continue
+    
+    return pygame.font.SysFont('Arial', size)
+
+FONT_SMALL = get_chinese_font(20)
+FONT_MEDIUM = get_chinese_font(28)
+FONT_LARGE = get_chinese_font(40)
 
 class Database:
     def __init__(self, db_name='survival_game.db'):
@@ -348,13 +366,15 @@ class GameState:
 
 
 class Button:
-    def __init__(self, x, y, width, height, text, color=GRAY, hover_color=DARK_GRAY, text_color=BLACK):
+    def __init__(self, x, y, width, height, text, color=GRAY, hover_color=DARK_GRAY, text_color=BLACK, callback=None, callback_args=()):
         self.rect = pygame.Rect(x, y, width, height)
         self.text = text
         self.color = color
         self.hover_color = hover_color
         self.text_color = text_color
         self.font = FONT_MEDIUM
+        self.callback = callback
+        self.callback_args = callback_args
     
     def draw(self, screen):
         mouse_pos = pygame.mouse.get_pos()
@@ -372,6 +392,8 @@ class Button:
     def is_clicked(self, event):
         if event.type == pygame.MOUSEBUTTONDOWN:
             if self.rect.collidepoint(event.pos):
+                if self.callback:
+                    self.callback(*self.callback_args)
                 return True
         return False
 
@@ -406,12 +428,21 @@ class Game:
         self.reset_game()
     
     def reset_game(self):
-        self.db.init_database()
+        # 清除现有数据库，重新开始
+        if os.path.exists('survival_game.db'):
+            os.remove('survival_game.db')
+        
+        self.db = Database()
         player_state = self.db.get_player_state()
         if player_state:
             self.current_day = player_state['day']
         self.current_dialogue_order = 1
         self.load_dialogue()
+        self.explore_result = ''
+        self.event_data = None
+        self.message = ''
+        self.message_timer = 0
+        self.selected_option = 0
     
     def load_dialogue(self):
         dialogue = self.db.get_dialogue(self.current_day, self.current_dialogue_order)
@@ -434,6 +465,10 @@ class Game:
             if self.message_timer == 0:
                 self.message = ''
     
+    def go_to_main_menu(self):
+        self.state = GameState.MAIN_MENU
+        self.buttons = []
+    
     def draw_main_menu(self):
         self.screen.fill(LIGHT_BLUE)
         
@@ -450,8 +485,10 @@ class Game:
         # 按钮
         if not self.buttons:
             self.buttons = [
-                Button(SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2, 200, 50, '开始游戏', GREEN, (0, 200, 0)),
-                Button(SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 70, 200, 50, '退出游戏', RED, (200, 0, 0))
+                Button(SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2, 200, 50, '开始游戏', GREEN, (0, 200, 0), 
+                       callback=lambda: setattr(self, 'state', GameState.PLAYING)),
+                Button(SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 70, 200, 50, '退出游戏', RED, (200, 0, 0),
+                       callback=lambda: (pygame.quit(), sys.exit()))
             ]
         
         for button in self.buttons:
@@ -471,6 +508,13 @@ class Game:
             message_text = FONT_MEDIUM.render(self.message, True, RED)
             message_rect = message_text.get_rect(center=(SCREEN_WIDTH // 2, SCREEN_HEIGHT - 100))
             self.screen.blit(message_text, message_rect)
+        
+        # 返回主页按钮
+        back_button = Button(650, 520, 120, 40, '返回主页', GRAY, DARK_GRAY, callback=self.go_to_main_menu)
+        back_button.draw(self.screen)
+        # 将返回按钮添加到按钮列表以便检测点击
+        if self.buttons and self.buttons[-1] != back_button:
+            self.buttons.append(back_button)
     
     def draw_status_bar(self):
         player_state = self.db.get_player_state()
@@ -530,18 +574,17 @@ class Game:
         
         # 对话文本
         if self.dialogue_text:
-            # 自动换行
-            words = self.dialogue_text.split(' ')
+            # 自动换行（处理中文）
             lines = []
             current_line = ''
             
-            for word in words:
-                test_line = current_line + word + ' '
+            for char in self.dialogue_text:
+                test_line = current_line + char
                 if FONT_SMALL.size(test_line)[0] <= SCREEN_WIDTH - 60:
                     current_line = test_line
                 else:
                     lines.append(current_line)
-                    current_line = word + ' '
+                    current_line = char
             lines.append(current_line)
             
             y_offset = 170
@@ -607,14 +650,24 @@ class Game:
             self.screen.blit(price_text, (400, y_offset + 15))
             
             # 购买按钮
-            buy_button = Button(550, y_offset + 10, 100, 40, '购买', GREEN if player_state['coins'] >= item['price'] else GRAY, (0, 200, 0) if player_state['coins'] >= item['price'] else GRAY)
+            can_buy = player_state['coins'] >= item['price']
+            buy_button = Button(550, y_offset + 10, 100, 40, '购买', 
+                                GREEN if can_buy else GRAY, 
+                                (0, 200, 0) if can_buy else GRAY,
+                                callback=self.buy_item, callback_args=(item,))
             self.buttons.append(buy_button)
             
             y_offset += 80
         
         # 返回按钮
-        back_button = Button(SCREEN_WIDTH // 2 - 75, y_offset + 20, 150, 40, '返回', GRAY, DARK_GRAY)
+        back_button = Button(SCREEN_WIDTH // 2 - 75, y_offset + 20, 150, 40, '返回', GRAY, DARK_GRAY,
+                             callback=lambda: setattr(self, 'state', GameState.PLAYING))
         self.buttons.append(back_button)
+        
+        # 返回主页按钮
+        home_button = Button(650, y_offset + 20, 120, 40, '返回主页', GRAY, DARK_GRAY,
+                            callback=self.go_to_main_menu)
+        self.buttons.append(home_button)
         
         for button in self.buttons:
             button.draw(self.screen)
@@ -662,14 +715,21 @@ class Game:
                 self.screen.blit(desc_text, (70, y_offset + 35))
                 
                 # 使用按钮
-                use_button = Button(550, y_offset + 10, 100, 40, '使用', GREEN, (0, 200, 0))
+                use_button = Button(550, y_offset + 10, 100, 40, '使用', GREEN, (0, 200, 0),
+                                   callback=self.use_item, callback_args=(item,))
                 self.buttons.append(use_button)
                 
                 y_offset += 80
         
         # 返回按钮
-        back_button = Button(SCREEN_WIDTH // 2 - 75, y_offset + 20, 150, 40, '返回', GRAY, DARK_GRAY)
+        back_button = Button(SCREEN_WIDTH // 2 - 75, y_offset + 20, 150, 40, '返回', GRAY, DARK_GRAY,
+                             callback=lambda: setattr(self, 'state', GameState.PLAYING))
         self.buttons.append(back_button)
+        
+        # 返回主页按钮
+        home_button = Button(650, y_offset + 20, 120, 40, '返回主页', GRAY, DARK_GRAY,
+                            callback=self.go_to_main_menu)
+        self.buttons.append(home_button)
         
         for button in self.buttons:
             button.draw(self.screen)
@@ -705,14 +765,23 @@ class Game:
         self.buttons = []
         
         if self.explore_result:
-            continue_button = Button(SCREEN_WIDTH // 2 - 100, 350, 200, 50, '继续', GRAY, DARK_GRAY)
+            continue_button = Button(SCREEN_WIDTH // 2 - 100, 350, 200, 50, '继续', GRAY, DARK_GRAY,
+                                    callback=self.check_for_event)
             self.buttons.append(continue_button)
         else:
-            search_button = Button(SCREEN_WIDTH // 2 - 100, 350, 200, 50, '开始搜索', GREEN, (0, 200, 0))
+            search_button = Button(SCREEN_WIDTH // 2 - 100, 350, 200, 50, '开始搜索', GREEN, (0, 200, 0),
+                                  callback=self.perform_explore)
             self.buttons.append(search_button)
         
-        back_button = Button(SCREEN_WIDTH // 2 - 100, 420, 200, 50, '返回', GRAY, DARK_GRAY)
+        back_button = Button(SCREEN_WIDTH // 2 - 100, 420, 200, 50, '返回', GRAY, DARK_GRAY,
+                            callback=lambda: (setattr(self, 'state', GameState.PLAYING), 
+                                            setattr(self, 'explore_result', '')))
         self.buttons.append(back_button)
+        
+        # 返回主页按钮
+        home_button = Button(650, 520, 120, 40, '返回主页', GRAY, DARK_GRAY,
+                            callback=self.go_to_main_menu)
+        self.buttons.append(home_button)
         
         for button in self.buttons:
             button.draw(self.screen)
@@ -746,8 +815,15 @@ class Game:
         
         # 按钮
         self.buttons = []
-        continue_button = Button(SCREEN_WIDTH // 2 - 100, 400, 200, 50, '继续', GRAY, DARK_GRAY)
+        continue_button = Button(SCREEN_WIDTH // 2 - 100, 400, 200, 50, '继续', GRAY, DARK_GRAY,
+                                callback=lambda: (setattr(self, 'state', GameState.PLAYING),
+                                                setattr(self, 'event_data', None)))
         self.buttons.append(continue_button)
+        
+        # 返回主页按钮
+        home_button = Button(650, 520, 120, 40, '返回主页', GRAY, DARK_GRAY,
+                            callback=self.go_to_main_menu)
+        self.buttons.append(home_button)
         
         for button in self.buttons:
             button.draw(self.screen)
@@ -805,8 +881,14 @@ class Game:
         
         # 按钮
         self.buttons = []
-        next_day_button = Button(SCREEN_WIDTH // 2 - 100, y_offset + 80, 200, 50, '开始新的一天', GREEN, (0, 200, 0))
+        next_day_button = Button(SCREEN_WIDTH // 2 - 100, y_offset + 80, 200, 50, '开始新的一天', GREEN, (0, 200, 0),
+                                 callback=self.next_day)
         self.buttons.append(next_day_button)
+        
+        # 返回主页按钮
+        home_button = Button(650, 520, 120, 40, '返回主页', GRAY, DARK_GRAY,
+                            callback=self.go_to_main_menu)
+        self.buttons.append(home_button)
         
         for button in self.buttons:
             button.draw(self.screen)
@@ -828,8 +910,10 @@ class Game:
         
         # 按钮
         self.buttons = []
-        restart_button = Button(SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 80, 200, 50, '重新开始', GREEN, (0, 200, 0))
-        quit_button = Button(SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 150, 200, 50, '退出游戏', RED, (200, 0, 0))
+        restart_button = Button(SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 80, 200, 50, '重新开始', GREEN, (0, 200, 0),
+                               callback=lambda: (self.reset_game(), setattr(self, 'state', GameState.PLAYING)))
+        quit_button = Button(SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 150, 200, 50, '退出游戏', RED, (200, 0, 0),
+                            callback=lambda: (pygame.quit(), sys.exit()))
         self.buttons.extend([restart_button, quit_button])
         
         for button in self.buttons:
@@ -850,8 +934,10 @@ class Game:
         
         # 按钮
         self.buttons = []
-        restart_button = Button(SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 80, 200, 50, '重新开始', GREEN, (0, 200, 0))
-        quit_button = Button(SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 150, 200, 50, '退出游戏', RED, (200, 0, 0))
+        restart_button = Button(SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 80, 200, 50, '重新开始', GREEN, (0, 200, 0),
+                               callback=lambda: (self.reset_game(), setattr(self, 'state', GameState.PLAYING)))
+        quit_button = Button(SCREEN_WIDTH // 2 - 100, SCREEN_HEIGHT // 2 + 150, 200, 50, '退出游戏', RED, (200, 0, 0),
+                            callback=lambda: (pygame.quit(), sys.exit()))
         self.buttons.extend([restart_button, quit_button])
         
         for button in self.buttons:
@@ -863,84 +949,40 @@ class Game:
                 pygame.quit()
                 sys.exit()
             
+            # 键盘事件
             if event.type == pygame.KEYDOWN:
                 if self.state == GameState.PLAYING:
-                    if event.key == pygame.K_UP and self.dialogue_options:
-                        self.selected_option = (self.selected_option - 1) % len(self.dialogue_options)
-                    elif event.key == pygame.K_DOWN and self.dialogue_options:
-                        self.selected_option = (self.selected_option + 1) % len(self.dialogue_options)
-                    elif event.key == pygame.K_RETURN or event.key == pygame.K_SPACE:
+                    # 方向键选择选项
+                    if self.dialogue_options:
+                        options_count = len(self.dialogue_options)
+                        if event.key == pygame.K_UP:
+                            self.selected_option = (self.selected_option - 1) % options_count
+                        elif event.key == pygame.K_DOWN:
+                            self.selected_option = (self.selected_option + 1) % options_count
+                    
+                    # 回车或空格确认
+                    if event.key == pygame.K_RETURN or event.key == pygame.K_SPACE:
                         self.handle_dialogue_selection()
             
-            # 按钮点击事件
+            # 鼠标点击事件
             if event.type == pygame.MOUSEBUTTONDOWN:
-                if self.state == GameState.MAIN_MENU:
-                    for i, button in enumerate(self.buttons):
-                        if button.is_clicked(event):
-                            if i == 0:  # 开始游戏
-                                self.reset_game()
-                                self.state = GameState.PLAYING
-                            elif i == 1:  # 退出游戏
-                                pygame.quit()
-                                sys.exit()
+                # 处理所有按钮点击
+                for button in self.buttons:
+                    button.is_clicked(event)
                 
-                elif self.state == GameState.SHOP:
-                    shop_items = self.db.get_shop_items()
-                    for i, button in enumerate(self.buttons):
-                        if button.is_clicked(event):
-                            if i < len(shop_items):
-                                # 购买物品
-                                self.buy_item(shop_items[i])
-                            else:
-                                # 返回按钮
-                                self.state = GameState.PLAYING
-                                self.buttons = []
-                
-                elif self.state == GameState.INVENTORY:
-                    inventory = self.db.get_inventory()
-                    for i, button in enumerate(self.buttons):
-                        if button.is_clicked(event):
-                            if i < len(inventory):
-                                # 使用物品
-                                self.use_item(inventory[i])
-                            else:
-                                # 返回按钮
-                                self.state = GameState.PLAYING
-                                self.buttons = []
-                
-                elif self.state == GameState.EXPLORING:
-                    for i, button in enumerate(self.buttons):
-                        if button.is_clicked(event):
-                            if button.text == '开始搜索':
-                                self.perform_explore()
-                            elif button.text == '继续':
-                                self.check_for_event()
-                            elif button.text == '返回':
-                                self.state = GameState.PLAYING
-                                self.explore_result = ''
-                                self.buttons = []
-                
-                elif self.state == GameState.EVENT:
-                    for button in self.buttons:
-                        if button.is_clicked(event):
-                            self.state = GameState.PLAYING
-                            self.event_data = None
-                            self.buttons = []
-                
-                elif self.state == GameState.DAILY_SETTLEMENT:
-                    for button in self.buttons:
-                        if button.is_clicked(event):
-                            self.next_day()
-                
-                elif self.state == GameState.GAME_OVER or self.state == GameState.VICTORY:
-                    for i, button in enumerate(self.buttons):
-                        if button.is_clicked(event):
-                            if i == 0:  # 重新开始
-                                self.reset_game()
-                                self.state = GameState.PLAYING
-                            elif i == 1:  # 退出游戏
-                                pygame.quit()
-                                sys.exit()
+                # 游戏界面中的选项也可以点击
+                if self.state == GameState.PLAYING and self.dialogue_options:
+                    options_list = list(self.dialogue_options.keys())
+                    y_offset = 350
+                    mouse_pos = pygame.mouse.get_pos()
+                    
+                    for i, option in enumerate(options_list):
+                        option_rect = pygame.Rect(30, y_offset, SCREEN_WIDTH - 80, 40)
+                        if option_rect.collidepoint(mouse_pos):
+                            self.selected_option = i
+                            self.handle_dialogue_selection()
+                            break
+                        y_offset += 50
     
     def handle_dialogue_selection(self):
         if not self.dialogue_options:
